@@ -472,6 +472,8 @@ void SolverSetInfo(bool info){
     PetscBool flag = (info)?PETSC_TRUE:PETSC_FALSE;
 #if PETSC_VERSION_GE(3,13,0) // added by INK for compatibility
     ierr = PetscInfoAllow(flag);
+    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
+    ierr = PetscInfoSetFile(NULL, 0);
 #else
     ierr = PetscInfoAllow(flag,NULL);
 #endif
