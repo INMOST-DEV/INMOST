@@ -309,6 +309,7 @@ namespace INMOST {
        // if (petscSolversCount == 1) {
         //    SolverFinalizePetsc(); \\commented by Kramarenko
         //}
+        SolverSetInfo(PETSC_FALSE);
     }
 
     SolverPETSc::~SolverPETSc() {
