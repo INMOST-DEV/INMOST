@@ -457,6 +457,17 @@ const char *SolverConvergedReasonPetsc(KSP *ksp)
     return reason_str;
 }
 
+static PetscErrorCode SolverKSPMonitor(KSP ksp, PetscInt iteration, PetscReal residual, PetscCtx)
+{
+    PetscErrorCode ierr = PetscPrintf(
+        PetscObjectComm(reinterpret_cast<PetscObject>(ksp)),
+        "KSP iteration %" PetscInt_FMT
+        ", residual %.16e\n",
+        iteration,
+        static_cast<double>(residual));
+    return ierr;
+}
+
 // Added for GeRa
 void SolverSetPCType(KSP *ksp, std::string pc_type){
     PetscErrorCode ierr;
@@ -482,8 +493,7 @@ void SolverSetInfo(bool info){
 void SolverSetKSPMonitor(KSP *ksp){
     PetscErrorCode ierr;
 #if PETSC_VERSION_GE(3,13,0) // added by INK for compatibility
-    //ierr = KSPMonitorSet(*ksp,KSPMonitorDefault,PETSC_NULLPTR,PETSC_NULLPTR);
-	ierr = KSPMonitorSetFromOptions(*ksp, "-ksp_monitor", "preconditioned_residual", NULL);
+    ierr = KSPMonitorSet(*ksp, SolverKSPMonitor, nullptr, nullptr);
 #else
     ierr = KSPMonitorSet(*ksp,KSPMonitorDefault,NULL,0);
 #endif
