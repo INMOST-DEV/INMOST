@@ -31,8 +31,9 @@ void SolverInitializePetsc(int *argc, char ***argv, const char *file_options)
         PetscErrorCode ierr = PetscInitialize(argc, argv, file_options, "solver");
         //prevent petsc from catching signals, petsc error handling is misleading for
         //unexperienced user and results in the opinion that errors emerge from petsc
+        if (ierr != PETSC_SUCCESS)
+            throw INMOST::ErrorInSolver;
         PetscPopSignalHandler();
-        if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
     }
 }
 
@@ -52,8 +53,11 @@ void SolverFinalizePetsc()
 
 void MatrixDestroyDataPetsc(Mat **matrix) 
 {
+    if (matrix == NULL || *matrix == NULL)
+        return;
     PetscErrorCode ierr = MatDestroy(*matrix);
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
     delete *matrix;
     *matrix = NULL;
 }
@@ -127,8 +131,11 @@ void MatrixFinalizePetsc(Mat *matrix)
 
 void VectorDestroyDataPetsc(Vec **vector) 
 {
+    if (vector == NULL || *vector == NULL)
+        return;
     PetscErrorCode ierr = VecDestroy(*vector);
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
     delete *vector;
     *vector = NULL;
 }
@@ -205,8 +212,11 @@ void VectorFinalizePetsc(Vec *vector)
 
 void SolverDestroyDataPetsc(KSP **ksp) 
 {
+    if (ksp == NULL || *ksp == NULL)
+        return;
     PetscErrorCode ierr = KSPDestroy(*ksp);
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
     delete *ksp;
     *ksp = NULL;
 }
@@ -285,33 +295,24 @@ void SolverSetMatrixPetsc(KSP *ksp, Mat *matrix, bool same_pattern, bool reuse_p
 bool SolverSolvePetsc(KSP *ksp, Vec *rhs, Vec *sol) 
 {
     PetscErrorCode ierr;
-    PetscBool haveksp;
-    bool guess = true;
-    char typeksp[2048];
-    char *prefix;
-    ierr = KSPGetOptionsPrefix(*ksp, const_cast<const char **>(&prefix));
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
-//due to https://www.mcs.anl.gov/petsc/documentation/changes/37.html
-#if PETSC_VERSION_MAJOR > 3 || (PETSC_VERSION_MAJOR == 3 && PETSC_VERSION_MINOR >= 7)
-    ierr = PetscOptionsGetString(NULL,prefix, "-ksp_type", typeksp, 2048, &haveksp);
-#else //PETSC_VERSION
-    ierr = PetscOptionsGetString(prefix, "-ksp_type", typeksp, 2048, &haveksp);
-#endif //PETSC_VERSION
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
-    if (haveksp && !strcmp(typeksp, "preonly")) guess = false;
-    if (guess) 
-    {
-        ierr = KSPSetInitialGuessNonzero(*ksp, PETSC_TRUE);
-        if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
-    }
+    const char* ksp_type = nullptr;
+    ierr = KSPGetType(*ksp, &ksp_type);
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
+    const PetscBool use_initial_guess = ksp_type == nullptr || strcmp(ksp_type, KSPPREONLY) != 0;
+    ierr = KSPSetInitialGuessNonzero(*ksp, use_initial_guess);
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
     //MatNullSpace nullsp;
     //ierr = MatNullSpaceCreate(PETSC_COMM_WORLD, PETSC_TRUE, 0, PETSC_NULLPTR,&nullsp);
     //ierr = KSPSetNullSpace(*ksp,nullsp);
     ierr = KSPSolve(*ksp, *rhs, *sol);
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
     KSPConvergedReason reason;
     ierr = KSPGetConvergedReason(*ksp, &reason);
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
     return reason >= 0;
 }
 
@@ -345,18 +346,23 @@ void SolverSetOverlapPetsc(KSP *ksp, int levels)
     PC pc;
     PCType pc_type;
     ierr = KSPGetPC(*ksp, &pc);
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
     ierr = PCGetType(pc, &pc_type);
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
-    if (!strcmp(pc_type, "asm")) 
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
+    if (!strcmp(pc_type, "asm"))
     {
         ierr = PCASMSetOverlap(pc, levels);
-    } 
-    else if (!strcmp(pc_type, "gasm")) 
+    }
+    else if (!strcmp(pc_type, "gasm"))
     {
         ierr = PCGASMSetOverlap(pc, levels);
     }
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
+    else
+        return;
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
 }
 
 void SolverSetDropTolerancePetsc(KSP *ksp, double dtol) 
@@ -450,6 +456,11 @@ const char *SolverConvergedReasonPetsc(KSP *ksp)
         case KSP_DIVERGED_INDEFINITE_MAT:
             strcpy(reason_str, "diverged due to matrix is not definite");
             break;
+#if PETSC_VERSION_GE(3,11,0)
+        case KSP_DIVERGED_PC_FAILED:
+            strcpy(reason_str, "diverged because the preconditioner failed");
+            break;
+#endif
         default:
             strcpy(reason_str, "reason code was not defined in manual");
             break;
@@ -460,11 +471,10 @@ const char *SolverConvergedReasonPetsc(KSP *ksp)
 // Added for GeRa
 void SolverSetPCType(KSP *ksp, std::string pc_type){
     PetscErrorCode ierr;
-    PCType type = static_cast<PCType>(pc_type.c_str());
     PC pc;
     ierr = KSPGetPC(*ksp, &pc);
     if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
-    ierr = PCSetType(pc,type);
+    ierr = PCSetType(pc, pc_type.c_str());
     if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
 }
 void SolverSetInfo(bool info){
@@ -534,27 +544,35 @@ void SolverSetUpSubSolvers(KSP *ksp, std::string sub_pc_type, int sub_ilu_level)
         ierr = PCFactorSetLevels(subpc,static_cast<PetscInt>(sub_ilu_level));
         if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
       }
-      else if(sub_pc_type == "lu")
-          PCSetType(subpc,PCLU);
+      else if (sub_pc_type == "lu")
+      {
+          ierr = PCSetType(subpc, PCLU);
+          if (ierr != PETSC_SUCCESS)
+              throw INMOST::ErrorInSolver;
+      }
       else{
           std::cout<<"wrong sub_pc_type"<<std::endl;
           throw INMOST::ErrorInSolver;
       }
    }
 }
-void SolverSetKSPType(KSP *ksp, std::string ksp_type){
+
+void SolverSetKSPType(KSP *ksp, std::string ksp_type)
+{
     PetscErrorCode ierr;
-    KSPType type = static_cast<KSPType>(ksp_type.c_str());
-    ierr = KSPSetType(*ksp, type);
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
+    ierr = KSPSetType(*ksp, ksp_type.c_str());
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
 }
 
 //KSPSetPCSide(KSP ksp,PCSide side)
-void SolverSetPCSide(KSP *ksp, std::string ksp_pc_side){
+void SolverSetPCSide(KSP *ksp, std::string ksp_pc_side)
+{
     PetscErrorCode ierr;
     PCSide side = ksp_pc_side=="left"?PC_LEFT:PC_RIGHT;
     ierr = KSPSetPCSide(*ksp,side);
-    if (ierr != PETSC_SUCCESS) throw INMOST::ErrorInSolver;
+    if (ierr != PETSC_SUCCESS)
+        throw INMOST::ErrorInSolver;
 }
 #endif
 #endif

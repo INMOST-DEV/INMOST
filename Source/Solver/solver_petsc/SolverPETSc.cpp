@@ -34,11 +34,9 @@ namespace INMOST {
             throw INMOST::SolverCopyNullException;
         }
         const SolverPETSc *solver;
-        try {
-            solver = dynamic_cast<const SolverPETSc *>(other);
-        } catch (...) {
+        solver = dynamic_cast<const SolverPETSc *>(other);
+        if (solver == NULL)
             throw INMOST::SolverCopyException;
-        }
         this->ksp = NULL;
         this->matrix = NULL;
 
@@ -55,11 +53,9 @@ namespace INMOST {
             throw INMOST::SolverAssignNullException;
         }
         const SolverPETSc *other_solver;
-        try {
-            other_solver = dynamic_cast<const SolverPETSc *>(other);
-        } catch (...) {
+        other_solver = dynamic_cast<const SolverPETSc *>(other);
+        if(other_solver == NULL)
             throw INMOST::SolverAssignException;
-        }
         this->parametersFile = other_solver->parametersFile;
         SolverAssignDataPetsc(ksp, other_solver->ksp);
         if (other_solver->matrix != NULL) {
@@ -109,7 +105,7 @@ namespace INMOST {
                     diag_nonzeroes[k] = off_diag_nonzeroes[k] = 0;
                     for (INMOST_DATA_ENUM_TYPE i = 0; i < it->Size(); i++) {
                         INMOST_DATA_ENUM_TYPE index = it->GetIndex(i);
-                        if (index < mbeg || index > mend - 1) {
+                        if (index < mbeg || index >= mend) {
                             off_diag_nonzeroes[k]++;
                         } else {
                             diag_nonzeroes[k]++;
